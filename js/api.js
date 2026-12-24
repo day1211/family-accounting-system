@@ -1,4 +1,4 @@
-import { Storage } from './storage.js?v=19';
+import { Storage } from './storage.js?v=20';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_MEMBERS,
@@ -7,7 +7,7 @@ import {
   generateSampleTransactions,
   migrateCategoryFields,
   upgradeCategoriesToV16
-} from './defaultData.js?v=19';
+} from './defaultData.js?v=20';
 
 let isSyncingNow = false;
 let cachedIdToken = '';

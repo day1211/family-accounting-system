@@ -11,11 +11,58 @@
 
 html, body {
   font-family: var(--font-rounded);
+  font-size: 18px;
   background-color: #F4F5F8;
   color: #0F172A;
   overscroll-behavior-y: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* 全站字體放大與最佳化閱讀比例 */
+body .text-\[10px\] {
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+body .text-\[11px\] {
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+body .text-xs {
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+body .text-sm {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+body .text-base {
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+body .text-lg {
+  font-size: 20px;
+  line-height: 1.45;
+}
+
+body .text-xl {
+  font-size: 23px;
+  line-height: 1.35;
+}
+
+body .text-3xl {
+  font-size: 34px;
+  line-height: 1.2;
+}
+
+.bottom-nav-bar .text-\[10px\] {
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 input, textarea, select {
