@@ -345,8 +345,15 @@ export const Api = {
         }
       });
 
-      // 若 Google Sheet 端缺少鏡像中的新交易，也一併補寫回 Google Sheet
+      // 若 Google Sheet 端還有已刪除的舊紀錄，一併從 Google Sheet 清除；若缺少鏡像中的新交易，則批次補寫回 Google Sheet
       if (sheetRes) {
+        for (const stx of sheetTxs) {
+          if (stx && stx.id && allDeletedSet.has(String(stx.id))) {
+            try {
+              await callGasNoCorsWrite('deleteTransaction', { id: String(stx.id) });
+            } catch {}
+          }
+        }
         const sheetIdSet = new Set(sheetTxs.map((t) => String(t.id)));
         mergedMap.forEach((tx, idStr) => {
           if (!sheetIdSet.has(idStr) && !toUploadToSheet.some((u) => String(u.id) === idStr)) {
@@ -457,6 +464,14 @@ export const Api = {
     if (!this.isConfigured()) return { offline: true };
     try {
       const allDeleted = Storage.getDeletedIds();
+      let mirrorDeleted = [];
+      try {
+        const curMirror = await readZeroRedirectCloudMirror();
+        if (curMirror && Array.isArray(curMirror.deletedIds)) {
+          mirrorDeleted = curMirror.deletedIds.map(String);
+        }
+      } catch {}
+      const mergedDeleted = Array.from(new Set([...mirrorDeleted, ...allDeleted.map(String), String(id)]));
       await Promise.allSettled([
         callGasNoCorsWrite('deleteTransaction', { id }),
         writeZeroRedirectCloudMirror({
@@ -465,10 +480,9 @@ export const Api = {
           categories: Storage.getCategories(),
           members: Storage.getMembers(),
           templates: Storage.getTemplates(),
-          deletedIds: allDeleted
+          deletedIds: mergedDeleted
         })
       ]);
-      Storage.clearDeletedIds([id]);
       Storage.saveSettings({ lastSyncAt: new Date().toISOString() });
       return { synced: true };
     } catch (err) {
