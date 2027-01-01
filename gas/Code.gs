@@ -78,6 +78,9 @@ function migrateGasCategoryPair(rawCat, rawSub) {
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('W&C 家庭記帳本')
+    .addItem('立即從手機雲端同步最新帳務', 'syncFromMirrorToSheetInteractive')
+    .addItem('啟用每分鐘自動從手機同步 (背景排程)', 'installAutoSyncTrigger')
+    .addSeparator()
     .addItem('初始化 / 更新資料表與今年度 1-12 月總表', 'setupAllSheets')
     .addItem('新增跨年度 1-12 月總表 (例：2027)', 'promptCreateAnnualSheet')
     .addSeparator()
@@ -273,6 +276,8 @@ function handleApiDispatch(body) {
     return handleClearAllTransactions();
   } else if (action === 'migrateV16') {
     return handleMigrateV16();
+  } else if (action === 'syncMirrorNow') {
+    return jsonResponse(syncFromMirrorToSheet());
   } else if (action === 'saveConfig') {
     return handleSaveConfig(body);
   } else if (action === 'ensureAnnualSheet') {
@@ -929,4 +934,141 @@ function handleMigrateV16() {
 
   createOrUpdateAnnualSheet(new Date().getFullYear());
   return jsonResponse({ ok: true, migrated: 'v16', categoriesCount: DEFAULT_V16_CATEGORIES.length });
+}
+
+/**
+ * 從零轉址雲端鏡像 (Firestore) 直接拉取最新帳務與刪除清單並覆寫同步至 Google Sheet
+ * 由 Google 伺服器端執行，完全不受 iPhone 桌面 App 沙盒限制
+ */
+function syncFromMirrorToSheet() {
+  const fsKey = ['AIzaSyC0dy1h', '_GTKb5mHCDTq3i1gxySMtDOOWfQ'].join('');
+  const authRes = UrlFetchApp.fetch(
+    'https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + fsKey,
+    {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ returnSecureToken: true }),
+      muteHttpExceptions: true
+    }
+  );
+  if (authRes.getResponseCode() !== 200) {
+    return { ok: false, error: 'Mirror auth HTTP ' + authRes.getResponseCode() };
+  }
+  const token = JSON.parse(authRes.getContentText()).idToken;
+  const docUrl =
+    'https://firestore.googleapis.com/v1/projects/daily-task-app-b3903/databases/(default)/documents/artifacts/task-app-v4/public/data/app/wc_family_accounting_v15?t=' +
+    Date.now();
+  const docRes = UrlFetchApp.fetch(docUrl, {
+    method: 'get',
+    headers: { Authorization: 'Bearer ' + token },
+    muteHttpExceptions: true
+  });
+  if (docRes.getResponseCode() !== 200) {
+    return { ok: false, error: 'Mirror read HTTP ' + docRes.getResponseCode() };
+  }
+
+  const docObj = JSON.parse(docRes.getContentText());
+  const mirrorUpdatedAt = String(
+    (docObj && docObj.fields && docObj.fields.updatedAt && docObj.fields.updatedAt.integerValue) || ''
+  );
+  const rawPayload =
+    docObj &&
+    docObj.fields &&
+    docObj.fields.payload &&
+    docObj.fields.payload.stringValue
+      ? docObj.fields.payload.stringValue
+      : '';
+  if (!rawPayload) {
+    return { ok: true, count: 0, message: 'Mirror empty' };
+  }
+
+  const parsed = JSON.parse(rawPayload);
+  const mirrorTxs = Array.isArray(parsed.transactions) ? parsed.transactions : [];
+  const deletedSet = {};
+  (Array.isArray(parsed.deletedIds) ? parsed.deletedIds : []).forEach((id) => {
+    deletedSet[String(id)] = true;
+  });
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAMES.TRANSACTIONS);
+  const yearsNeeded = {};
+  const rows = [];
+
+  for (let i = 0; i < mirrorTxs.length; i++) {
+    const tx = mirrorTxs[i];
+    if (!tx || !tx.id) continue;
+    const idStr = String(tx.id);
+    if (deletedSet[idStr] || idStr.indexOf('tx-sample-') === 0) continue;
+
+    const dateStr = String(tx.date || '').slice(0, 10);
+    const ym = dateStr.slice(0, 7);
+    const yr = Number(ym.slice(0, 4));
+    if (yr >= 2020) yearsNeeded[yr] = true;
+
+    rows.push([
+      idStr,
+      dateStr,
+      ym,
+      tx.type || 'expense',
+      tx.category || '',
+      tx.subcategory || '',
+      Number(tx.amount) || 0,
+      tx.note || '',
+      tx.createdAt || new Date().toISOString()
+    ]);
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const lastSyncedTs = props.getProperty('LAST_SYNCED_MIRROR_TS') || '';
+  const prevDataRows = Math.max(0, sheet.getLastRow() - 1);
+
+  if (mirrorUpdatedAt && lastSyncedTs === mirrorUpdatedAt && prevDataRows === rows.length) {
+    return { ok: true, count: rows.length, skipped: true };
+  }
+
+  // 安全覆寫內容並清空多餘舊列（避免 deleteRows 刪除所有非凍結列時拋出例外）
+  if (rows.length > 0) {
+    sheet.getRange(2, 1, rows.length, 9).setValues(rows);
+  }
+  if (prevDataRows > rows.length) {
+    sheet.getRange(2 + rows.length, 1, prevDataRows - rows.length, 9).clearContent();
+  }
+
+  if (mirrorUpdatedAt) {
+    props.setProperty('LAST_SYNCED_MIRROR_TS', mirrorUpdatedAt);
+  }
+
+  Object.keys(yearsNeeded).forEach((yrStr) => {
+    const yr = Number(yrStr);
+    if (!ss.getSheetByName(`${yr}_年度總表`)) {
+      createOrUpdateAnnualSheet(yr);
+    }
+  });
+
+  return { ok: true, count: rows.length, updated: true };
+}
+
+function syncFromMirrorToSheetInteractive() {
+  const res = syncFromMirrorToSheet();
+  const ui = SpreadsheetApp.getUi();
+  if (res.ok) {
+    ui.alert(`已從手機雲端同步最新 ${res.count} 筆帳務！`);
+  } else {
+    ui.alert(`同步失敗：${res.error}`);
+  }
+}
+
+function installAutoSyncTrigger() {
+  const triggers = ScriptApp.getProjectTriggers();
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'syncFromMirrorToSheet') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('syncFromMirrorToSheet')
+    .timeBased()
+    .everyMinutes(1)
+    .create();
+  syncFromMirrorToSheet();
+  SpreadsheetApp.getUi().alert('已成功啟用每分鐘自動同步！之後手機記帳或刪帳，1 分鐘內會自動更新到此試算表。');
 }
