@@ -792,23 +792,65 @@ function handleUpsertTransaction(tx) {
 }
 
 function handleBatchInsertTransactions(txList) {
+  if (!Array.isArray(txList) || txList.length === 0) {
+    return jsonResponse({ ok: true, count: 0 });
+  }
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAMES.TRANSACTIONS);
-  const rows = txList.map((tx) => [
-    tx.id,
-    tx.date,
-    String(tx.date || '').slice(0, 7),
-    tx.type || 'expense',
-    tx.category || '',
-    tx.subcategory || '',
-    Number(tx.amount) || 0,
-    tx.note || '',
-    tx.createdAt || new Date().toISOString()
-  ]);
-  if (rows.length > 0) {
-    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 9).setValues(rows);
+  const lastRow = sheet.getLastRow();
+
+  const existingIdToRow = {};
+  if (lastRow > 1) {
+    const existingIds = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < existingIds.length; i++) {
+      const idStr = String(existingIds[i][0] || '');
+      if (idStr) existingIdToRow[idStr] = i + 2;
+    }
   }
-  return jsonResponse({ ok: true, count: rows.length });
+
+  const yearsNeeded = {};
+  const rowsToAppend = [];
+
+  for (let i = 0; i < txList.length; i++) {
+    const tx = txList[i];
+    if (!tx || !tx.id) continue;
+    const idStr = String(tx.id);
+    const ym = String(tx.date || '').slice(0, 7);
+    const txYear = Number(ym.slice(0, 4));
+    if (txYear >= 2020) yearsNeeded[txYear] = true;
+
+    const rowData = [
+      idStr,
+      tx.date || '',
+      ym,
+      tx.type || 'expense',
+      tx.category || '',
+      tx.subcategory || '',
+      Number(tx.amount) || 0,
+      tx.note || '',
+      tx.createdAt || new Date().toISOString()
+    ];
+
+    if (existingIdToRow[idStr]) {
+      sheet.getRange(existingIdToRow[idStr], 1, 1, 9).setValues([rowData]);
+    } else {
+      existingIdToRow[idStr] = -1;
+      rowsToAppend.push(rowData);
+    }
+  }
+
+  if (rowsToAppend.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, rowsToAppend.length, 9).setValues(rowsToAppend);
+  }
+
+  Object.keys(yearsNeeded).forEach((yrStr) => {
+    const yr = Number(yrStr);
+    if (!ss.getSheetByName(`${yr}_年度總表`)) {
+      createOrUpdateAnnualSheet(yr);
+    }
+  });
+
+  return jsonResponse({ ok: true, count: txList.length, appended: rowsToAppend.length });
 }
 
 function handleDeleteTransaction(id) {

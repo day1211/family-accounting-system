@@ -1,4 +1,4 @@
-import { Storage } from './storage.js?v=20';
+import { Storage } from './storage.js?v=21';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_MEMBERS,
@@ -7,7 +7,7 @@ import {
   generateSampleTransactions,
   migrateCategoryFields,
   upgradeCategoriesToV16
-} from './defaultData.js?v=20';
+} from './defaultData.js?v=21';
 
 let isSyncingNow = false;
 let cachedIdToken = '';
@@ -175,25 +175,50 @@ async function callGasFetchCookieless(action, payload = {}) {
 }
 
 /**
- * 通道 2：零阻擋寫入 Google Sheet (mode: 'no-cors' POST)
- * Google Apps Script 會在回傳 302 轉址前先完成試算表寫入，因此 iOS 桌面捷徑也能 100% 寫入 Google Sheet
+ * 通道 2：雙重零阻擋寫入 Google Sheet (no-cors POST + <img> GET Ping)
+ * iOS Standalone PWA 若攔截跨域 POST，改由不受 CORS 限制的 <img> GET 直擊 doGet(e) 完成寫入
  */
 async function callGasNoCorsWrite(action, payload = {}) {
   const settings = Storage.getSettings();
   const gasUrl = settings.gasUrl || Storage.getDefaultGasUrl();
+  const credId = settings.faceIdCredentialId || 'WC-Authorized-Session';
   const bodyObj = {
     action,
     passcode: 'WC-Family-2026',
-    passkeyCredentialId: settings.faceIdCredentialId || 'WC-Authorized-Session',
+    passkeyCredentialId: credId,
     ...payload
   };
-  await fetch(gasUrl, {
-    method: 'POST',
-    mode: 'no-cors',
-    credentials: 'omit',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(bodyObj)
-  });
+
+  if (
+    typeof Image !== 'undefined' &&
+    (action === 'upsertTransaction' || action === 'deleteTransaction')
+  ) {
+    try {
+      const pingUrl = new URL(gasUrl);
+      pingUrl.searchParams.set('action', action);
+      pingUrl.searchParams.set('passcode', 'WC-Family-2026');
+      pingUrl.searchParams.set('passkeyCredentialId', credId);
+      pingUrl.searchParams.set('t', Date.now().toString());
+      const encoded = JSON.stringify(payload);
+      if (encoded.length <= 1500) {
+        pingUrl.searchParams.set('data', encoded);
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.src = pingUrl.toString();
+      }
+    } catch {}
+  }
+
+  try {
+    await fetch(gasUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      credentials: 'omit',
+      keepalive: true,
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(bodyObj)
+    });
+  } catch {}
   return { ok: true };
 }
 
@@ -331,9 +356,11 @@ export const Api = {
       }
 
       if (toUploadToSheet.length > 0) {
-        for (const tx of toUploadToSheet) {
+        const chunkSize = 100;
+        for (let i = 0; i < toUploadToSheet.length; i += chunkSize) {
+          const chunk = toUploadToSheet.slice(i, i + chunkSize);
           try {
-            await callGasNoCorsWrite('upsertTransaction', { transaction: tx });
+            await callGasNoCorsWrite('batchInsertTransactions', { transactions: chunk });
           } catch {}
         }
       }

@@ -1,8 +1,8 @@
-import { CATEGORY_ICON_CHOICES } from './defaultData.js?v=20';
-import { renderIcon, HARMONIOUS_TONAL_SCALE } from './icons.js?v=20';
-import { Storage } from './storage.js?v=20';
-import { Auth } from './auth.js?v=20';
-import { Api } from './api.js?v=20';
+import { CATEGORY_ICON_CHOICES } from './defaultData.js?v=21';
+import { renderIcon, HARMONIOUS_TONAL_SCALE } from './icons.js?v=21';
+import { Storage } from './storage.js?v=21';
+import { Auth } from './auth.js?v=21';
+import { Api } from './api.js?v=21';
 
 const PUBLIC_HTTPS_URL = 'https://day1211.github.io/family-accounting-system/';
 
