@@ -1,4 +1,4 @@
-import { Storage } from './storage.js?v=21';
+import { Storage } from './storage.js?v=22';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_MEMBERS,
@@ -7,7 +7,7 @@ import {
   generateSampleTransactions,
   migrateCategoryFields,
   upgradeCategoriesToV16
-} from './defaultData.js?v=21';
+} from './defaultData.js?v=22';
 
 let isSyncingNow = false;
 let cachedIdToken = '';
@@ -175,8 +175,8 @@ async function callGasFetchCookieless(action, payload = {}) {
 }
 
 /**
- * 通道 2：雙重零阻擋寫入 Google Sheet (no-cors POST + <img> GET Ping)
- * iOS Standalone PWA 若攔截跨域 POST，改由不受 CORS 限制的 <img> GET 直擊 doGet(e) 完成寫入
+ * 通道 2：三重零阻擋寫入 Google Sheet (sendBeacon + no-cors POST + <img> GET Ping)
+ * 確保在 iOS Standalone PWA 嚴格沙盒下也能直接觸發 GAS doGet/doPost 寫入或刪除 Google Sheet
  */
 async function callGasNoCorsWrite(action, payload = {}) {
   const settings = Storage.getSettings();
@@ -188,6 +188,7 @@ async function callGasNoCorsWrite(action, payload = {}) {
     passkeyCredentialId: credId,
     ...payload
   };
+  const bodyStr = JSON.stringify(bodyObj);
 
   if (
     typeof Image !== 'undefined' &&
@@ -199,26 +200,48 @@ async function callGasNoCorsWrite(action, payload = {}) {
       pingUrl.searchParams.set('passcode', 'WC-Family-2026');
       pingUrl.searchParams.set('passkeyCredentialId', credId);
       pingUrl.searchParams.set('t', Date.now().toString());
-      const encoded = JSON.stringify(payload);
-      if (encoded.length <= 1500) {
-        pingUrl.searchParams.set('data', encoded);
-        const img = new Image();
-        img.referrerPolicy = 'no-referrer';
-        img.src = pingUrl.toString();
+      if (action === 'deleteTransaction' && payload && payload.id) {
+        pingUrl.searchParams.set('id', String(payload.id));
+      } else {
+        const encoded = JSON.stringify(payload);
+        if (encoded.length <= 1500) {
+          pingUrl.searchParams.set('data', encoded);
+        }
       }
+      window.__fasPingImgs = window.__fasPingImgs || [];
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      window.__fasPingImgs.push(img);
+      const cleanup = () => {
+        const idx = window.__fasPingImgs.indexOf(img);
+        if (idx >= 0) window.__fasPingImgs.splice(idx, 1);
+      };
+      img.onload = cleanup;
+      img.onerror = cleanup;
+      img.src = pingUrl.toString();
     } catch {}
   }
 
-  try {
-    await fetch(gasUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      credentials: 'omit',
-      keepalive: true,
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(bodyObj)
-    });
-  } catch {}
+  let beaconSent = false;
+  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    try {
+      const blob = new Blob([bodyStr], { type: 'text/plain;charset=utf-8' });
+      beaconSent = navigator.sendBeacon(gasUrl, blob);
+    } catch {}
+  }
+
+  if (!beaconSent) {
+    try {
+      await fetch(gasUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        credentials: 'omit',
+        keepalive: true,
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: bodyStr
+      });
+    } catch {}
+  }
   return { ok: true };
 }
 

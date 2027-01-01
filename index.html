@@ -28,9 +28,11 @@
           const keys = await caches.keys();
           for (const k of keys) await caches.delete(k);
         }
-        if (localStorage.getItem('wc_sw_version') !== 'v21') {
-          localStorage.setItem('wc_sw_version', 'v21');
-          window.location.reload();
+        if (localStorage.getItem('wc_sw_version') !== 'v22') {
+          localStorage.setItem('wc_sw_version', 'v22');
+          const u = new URL(window.location.href);
+          u.searchParams.set('v', '22');
+          window.location.replace(u.toString());
         }
       } catch (e) {}
     })();
@@ -39,7 +41,7 @@
   <!-- Tailwind CSS & QR Code Generator -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <link rel="stylesheet" href="./css/styles.css?v=21" />
+  <link rel="stylesheet" href="./css/styles.css?v=22" />
 </head>
 <body class="min-h-screen bg-[#F4F5F8] text-slate-900 antialiased selection:bg-indigo-600 selection:text-white">
 
@@ -106,7 +108,7 @@
                 <span id="sync-status-text">自動同步中</span>
               </span>
             </div>
-            <p class="text-[11px] text-slate-500" id="header-subtitle">Willie &amp; Christine</p>
+            <p class="text-[11px] text-slate-500" id="header-subtitle">Willie &amp; Christine · <span id="app-version-label" class="font-bold text-indigo-900">v22</span></p>
           </div>
         </div>
 
@@ -517,6 +519,12 @@
             <button id="btn-export-json" type="button" class="text-slate-600 hover:text-slate-900 font-semibold">匯出完整備份</button>
             <button id="btn-clear-demo" type="button" class="text-slate-500 hover:text-rose-600 font-semibold">清空本機範例</button>
           </div>
+          <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="text-slate-500">目前 App 版本：<strong class="text-indigo-950">v22</strong></span>
+            <button id="btn-force-refresh-app" type="button" class="rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 text-xs font-bold">
+              強制更新 / 重新整理
+            </button>
+          </div>
         </div>
 
         <!-- 區塊 D：Percento 風格 V2 資產配置預覽 -->
@@ -811,6 +819,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=21"></script>
+  <script type="module" src="./js/app.js?v=22"></script>
 </body>
 </html>

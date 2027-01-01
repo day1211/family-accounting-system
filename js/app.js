@@ -1,8 +1,8 @@
-import { CATEGORY_ICON_CHOICES } from './defaultData.js?v=21';
-import { renderIcon, HARMONIOUS_TONAL_SCALE } from './icons.js?v=21';
-import { Storage } from './storage.js?v=21';
-import { Auth } from './auth.js?v=21';
-import { Api } from './api.js?v=21';
+import { CATEGORY_ICON_CHOICES } from './defaultData.js?v=22';
+import { renderIcon, HARMONIOUS_TONAL_SCALE } from './icons.js?v=22';
+import { Storage } from './storage.js?v=22';
+import { Auth } from './auth.js?v=22';
+import { Api } from './api.js?v=22';
 
 const PUBLIC_HTTPS_URL = 'https://day1211.github.io/family-accounting-system/';
 
@@ -1835,6 +1835,15 @@ function bindEvents() {
     const jsonStr = Storage.exportFullBackupJson();
     downloadFile(`WC_Family_Backup_${getTodayDateStr()}.json`, jsonStr, 'application/json');
   });
+
+  const btnForceRefresh = document.getElementById('btn-force-refresh-app');
+  if (btnForceRefresh) {
+    btnForceRefresh.addEventListener('click', () => {
+      const u = new URL(window.location.href);
+      u.searchParams.set('v', String(Date.now()));
+      window.location.replace(u.toString());
+    });
+  }
 
   document.getElementById('btn-clear-demo').addEventListener('click', () => {
     if (!window.confirm('確定要清空目前的本機帳目紀錄，從零開始記帳嗎？')) return;
