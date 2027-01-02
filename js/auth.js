@@ -1,4 +1,4 @@
-import { Storage } from './storage.js?v=22';
+import { Storage } from './storage.js?v=23';
 
 let isVerifyingNow = false;
 

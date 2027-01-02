@@ -1,8 +1,8 @@
-import { CATEGORY_ICON_CHOICES } from './defaultData.js?v=22';
-import { renderIcon, HARMONIOUS_TONAL_SCALE } from './icons.js?v=22';
-import { Storage } from './storage.js?v=22';
-import { Auth } from './auth.js?v=22';
-import { Api } from './api.js?v=22';
+import { CATEGORY_ICON_CHOICES } from './defaultData.js?v=23';
+import { renderIcon, HARMONIOUS_TONAL_SCALE } from './icons.js?v=23';
+import { Storage } from './storage.js?v=23';
+import { Auth } from './auth.js?v=23';
+import { Api } from './api.js?v=23';
 
 const PUBLIC_HTTPS_URL = 'https://day1211.github.io/family-accounting-system/';
 
@@ -690,13 +690,13 @@ function renderManageView() {
     tplListEl.innerHTML = templates
       .map(
         (tpl) => `
-      <div class="flex items-center justify-between rounded-2xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5">
+      <div class="flex items-center justify-between gap-2 rounded-2xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5">
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center flex-wrap gap-1.5">
             <span class="text-xs font-extrabold text-slate-900">${tpl.name}</span>
             ${
               tpl.isMonthlyFixed
-                ? `<span class="rounded-md bg-slate-200/90 text-slate-700 px-1.5 py-0.5 text-[10px] font-bold">每月固定</span>`
+                ? `<span class="rounded-md bg-slate-200/90 text-slate-700 px-1.5 py-0.5 text-[10px] font-bold">每月固定 · ${tpl.dayOfMonth || 5}號</span>`
                 : ''
             }
           </div>
@@ -705,6 +705,9 @@ function renderManageView() {
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" data-use-tpl="${tpl.id}" class="rounded-xl bg-indigo-950 text-white px-2.5 py-1.5 text-[11px] font-bold">
             記一筆
+          </button>
+          <button type="button" data-edit-tpl="${tpl.id}" class="rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-indigo-950 px-2.5 py-1.5 text-[11px] font-bold">
+            編輯
           </button>
           <button type="button" data-del-tpl="${tpl.id}" class="rounded-xl bg-slate-200/70 text-slate-600 hover:text-rose-600 px-2 py-1.5 text-[11px] font-bold">
             ✕
@@ -719,6 +722,13 @@ function renderManageView() {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-use-tpl');
         openTransactionModal('', id);
+      });
+    });
+
+    tplListEl.querySelectorAll('[data-edit-tpl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-edit-tpl');
+        openTemplateModal(id);
       });
     });
 
@@ -1676,15 +1686,100 @@ function bindEvents() {
     showToast(`已新增自訂主分類「${name}」`);
   });
 
-  document.getElementById('btn-add-template').addEventListener('click', () => {
+  const populateTemplateSubcategories = (selectedSub = '') => {
+    const type = document.getElementById('tpl-type').value || 'expense';
+    const catName = document.getElementById('tpl-category').value;
     const cats = Storage.getCategories();
-    document.getElementById('tpl-category').innerHTML = cats
+    const catObj =
+      cats.find((c) => c.type === type && c.name === catName) ||
+      cats.find((c) => c.name === catName);
+    const subList =
+      catObj && Array.isArray(catObj.subcategories) && catObj.subcategories.length > 0
+        ? [...catObj.subcategories]
+        : [catName || '一般'];
+    if (selectedSub && !subList.includes(selectedSub)) {
+      subList.unshift(selectedSub);
+    }
+    const subSelect = document.getElementById('tpl-subcategory');
+    subSelect.innerHTML = subList
+      .map((s) => `<option value="${s}">${s}</option>`)
+      .join('');
+    subSelect.value = selectedSub && subList.includes(selectedSub) ? selectedSub : subList[0];
+  };
+
+  const populateTemplateCategories = (selectedCat = '', selectedSub = '') => {
+    const type = document.getElementById('tpl-type').value || 'expense';
+    const cats = Storage.getCategories();
+    const filtered = cats.filter((c) => c.type === type);
+    const list = filtered.length > 0 ? filtered : cats;
+    const catSelect = document.getElementById('tpl-category');
+    catSelect.innerHTML = list
       .map((c) => `<option value="${c.name}">${c.name}</option>`)
       .join('');
+    if (selectedCat && list.some((c) => c.name === selectedCat)) {
+      catSelect.value = selectedCat;
+    } else if (list.length > 0) {
+      catSelect.value = list[0].name;
+    }
+    populateTemplateSubcategories(selectedSub);
+  };
 
+  const syncTemplateDayVisibility = () => {
+    const isFixed = document.getElementById('tpl-is-fixed').checked;
+    const dayWrap = document.getElementById('tpl-day-wrapper');
+    if (dayWrap) {
+      dayWrap.classList.toggle('opacity-40', !isFixed);
+      document.getElementById('tpl-day').disabled = !isFixed;
+    }
+  };
+
+  window.openTemplateModal = (editTplId = '') => {
     const modal = document.getElementById('modal-template');
+    const titleEl = document.getElementById('modal-tpl-title');
+    const submitBtn = document.getElementById('btn-submit-tpl');
+
+    if (editTplId) {
+      const tpl = Storage.getTemplates().find((t) => t.id === editTplId);
+      if (tpl) {
+        document.getElementById('tpl-id').value = tpl.id;
+        document.getElementById('tpl-name').value = tpl.name || '';
+        document.getElementById('tpl-amount').value = tpl.amount || '';
+        document.getElementById('tpl-type').value = tpl.type || 'expense';
+        document.getElementById('tpl-note').value = tpl.note || '';
+        document.getElementById('tpl-is-fixed').checked = Boolean(tpl.isMonthlyFixed);
+        document.getElementById('tpl-day').value = tpl.dayOfMonth || 5;
+        populateTemplateCategories(tpl.category, tpl.subcategory || '');
+        if (titleEl) titleEl.textContent = '編輯固定收支 / 常用模板';
+        if (submitBtn) submitBtn.textContent = '儲存變更';
+      }
+    } else {
+      document.getElementById('form-template').reset();
+      document.getElementById('tpl-id').value = '';
+      document.getElementById('tpl-type').value = 'expense';
+      document.getElementById('tpl-is-fixed').checked = true;
+      document.getElementById('tpl-day').value = 5;
+      populateTemplateCategories();
+      if (titleEl) titleEl.textContent = '新增固定收支 / 常用模板';
+      if (submitBtn) submitBtn.textContent = '儲存模板';
+    }
+
+    syncTemplateDayVisibility();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+  };
+
+  document.getElementById('tpl-type').addEventListener('change', () => {
+    populateTemplateCategories();
+  });
+
+  document.getElementById('tpl-category').addEventListener('change', () => {
+    populateTemplateSubcategories();
+  });
+
+  document.getElementById('tpl-is-fixed').addEventListener('change', syncTemplateDayVisibility);
+
+  document.getElementById('btn-add-template').addEventListener('click', () => {
+    openTemplateModal('');
   });
 
   document.getElementById('btn-close-tpl-modal').addEventListener('click', () => {
@@ -1695,6 +1790,7 @@ function bindEvents() {
 
   document.getElementById('form-template').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const editId = document.getElementById('tpl-id').value.trim();
     const name = document.getElementById('tpl-name').value.trim();
     const amount = Number(document.getElementById('tpl-amount').value) || 0;
     const type = document.getElementById('tpl-type').value;
@@ -1702,10 +1798,12 @@ function bindEvents() {
     const subcategory = document.getElementById('tpl-subcategory').value.trim();
     const note = document.getElementById('tpl-note').value.trim();
     const isMonthlyFixed = document.getElementById('tpl-is-fixed').checked;
+    const rawDay = Number(document.getElementById('tpl-day').value) || 5;
+    const dayOfMonth = Math.min(31, Math.max(1, rawDay));
 
     const list = Storage.getTemplates();
-    list.push({
-      id: `tpl-${Date.now()}`,
+    const tplObj = {
+      id: editId || `tpl-${Date.now()}`,
       name,
       type,
       category,
@@ -1713,16 +1811,24 @@ function bindEvents() {
       amount,
       note: note || name,
       isMonthlyFixed,
-      dayOfMonth: 5
-    });
+      dayOfMonth
+    };
+
+    const existingIdx = editId ? list.findIndex((t) => t.id === editId) : -1;
+    if (existingIdx >= 0) {
+      list[existingIdx] = tplObj;
+    } else {
+      list.push(tplObj);
+    }
     Storage.saveTemplates(list);
 
     document.getElementById('form-template').reset();
+    document.getElementById('tpl-id').value = '';
     document.getElementById('modal-template').classList.add('hidden');
     document.getElementById('modal-template').classList.remove('flex');
     renderAll();
     await Api.syncSettingsToCloud();
-    showToast(`已新增常用模板「${name}」`);
+    showToast(existingIdx >= 0 ? `已更新模板「${name}」` : `已新增常用模板「${name}」`);
   });
 
   document.getElementById('btn-setup-faceid').addEventListener('click', async () => {
